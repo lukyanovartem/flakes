@@ -18,6 +18,7 @@ let
       hasWidget ? true,
       hasSiteMonitor ? false,
       path ? "",
+      monitorPath ? "",
       description ? "",
       nginx ? true,
       proxy ? true,
@@ -31,7 +32,7 @@ let
       "${name}" = rec {
         href = "//" + optionalString nginx "${name}." + "${cfg.networking.fqdn}/${path}";
         icon = icon';
-        siteMonitor = optionalString hasSiteMonitor "${protocol}://${host}:${toString port}";
+        siteMonitor = optionalString hasSiteMonitor "${protocol}://${host}:${toString port}/${monitorPath}";
         inherit description;
       }
       // (optionalAttrs hasWidget {
