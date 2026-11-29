@@ -124,6 +124,6 @@ in
     }
     // mergeAttrsList (flatten' cond nginx (filter (x: x.nginx or true) cfg.allservices));
     services.homepage-dashboard.enable = true;
-    services.homepage-dashboard.services = map' cond page cfg.allservices;
+    services.homepage-dashboard.services = map' cond page (filter (x: x.dashboard or true) cfg.allservices);
   };
 }
