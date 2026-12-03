@@ -1,0 +1,211 @@
+{
+  lib,
+  stdenvNoCC,
+  fetchFromGitHub,
+  buildNpmPackage,
+  makeWrapper,
+  nix-update-script,
+  nixosTests,
+  p7zip,
+  python3,
+  runtimeShell,
+  _7zz, libarchive, unzip, fetchurl
+}:
+
+let
+  emulatorjs = fetchurl {
+    url = "https://github.com/EmulatorJS/EmulatorJS/releases/download/v4.2.3/4.2.3.7z";
+    sha256 = "07d451bc06fa3ad04ab30d9b94eb63ac34ad0babee52d60357b002bde8f3850b";
+  };
+  ruffle = fetchurl {
+    url = "https://github.com/ruffle-rs/ruffle/releases/download/nightly-2025-08-14/ruffle-nightly-2025_08_14-web-selfhosted.zip";
+    sha256 = "178870c5e7dd825a8df35920dfc5328d83e53f3c4d5d95f70b1ea9cd13494151";
+  };
+in stdenvNoCC.mkDerivation (
+  finalAttrs:
+  let
+    inherit (finalAttrs.passthru) frontend pythonEnv;
+  in
+  {
+    pname = "romm";
+    version = "5.4.1";
+
+    src = fetchFromGitHub {
+      owner = "rommapp";
+      repo = "romm";
+      tag = finalAttrs.version;
+      hash = "sha256-9go8Y4rmcrM2wTx8JwiIiR+WKltl1IlaKIVnZ6zzbYM=";
+    };
+
+    __structuredAttrs = true;
+    strictDeps = true;
+
+    nativeBuildInputs = [ makeWrapper ];
+
+    # Upstream stamps this placeholder during its container release build.
+    postPatch = ''
+      substituteInPlace backend/__version__.py \
+        --replace-fail '<version>' '${finalAttrs.version}'
+      substituteInPlace backend/utils/archives.py \
+        --replace-fail "/usr/bin/7zz" "${_7zz}/bin/7zz" \
+        --replace-fail "/usr/bin/bsdtar" "${libarchive}/bin/bsdtar"
+    '';
+
+    dontConfigure = true;
+    dontBuild = true;
+
+    installPhase = ''
+      runHook preInstall
+
+      mkdir -p $out/share/romm
+      cp -r backend $out/share/romm/backend
+      ln -s ${frontend} $out/share/romm/frontend
+      # njs handler for the internal /decode endpoint of upstream's nginx setup
+      cp docker/nginx/js/decode.js $out/share/romm/decode.js
+
+      wrap() {
+        makeWrapper "$1" "$out/bin/$2" \
+          --chdir $out/share/romm/backend \
+          --set PYTHONPATH $out/share/romm/backend \
+          --prefix PATH : ${lib.makeBinPath [ p7zip ]} \
+          "''${@:3}"
+      }
+
+      wrap ${pythonEnv}/bin/alembic romm-migrate --add-flags "upgrade head"
+
+      wrap ${pythonEnv}/bin/python romm-startup --add-flags "startup.py"
+
+      # forwarded-allow-ips is left to gunicorn's FORWARDED_ALLOW_IPS handling
+      # (default 127.0.0.1) rather than upstream's container-only "*".
+      wrap ${pythonEnv}/bin/gunicorn romm --add-flags "main:app" \
+        --set-default ROMM_HOST 127.0.0.1 \
+        --set-default ROMM_PORT 8080 \
+        --run 'export GUNICORN_CMD_ARGS="--bind=''${ROMM_HOST}:''${ROMM_PORT} --worker-class uvicorn_worker.UvicornWorker --workers ''${WEB_SERVER_CONCURRENCY:-''${WEB_CONCURRENCY:-2}} --timeout ''${WEB_SERVER_TIMEOUT:-300} ''${GUNICORN_CMD_ARGS:-}"'
+
+      wrap ${pythonEnv}/bin/rq romm-worker \
+        --add-flags "worker --path $out/share/romm/backend --worker-class handler.rq_worker.RomMWorker high default low"
+
+      wrap ${pythonEnv}/bin/rqscheduler romm-scheduler \
+        --add-flags "--path $out/share/romm/backend"
+
+      cat > $out/bin/romm-watcher <<EOF
+      #!${runtimeShell}
+      export PYTHONPATH="$out/share/romm/backend"
+      export PATH="${lib.makeBinPath [ p7zip ]}:\$PATH"
+      cd "$out/share/romm/backend"
+      exec ${pythonEnv}/bin/watchfiles --target-type command \
+        "${pythonEnv}/bin/python watcher.py" "\''${1:-\''${ROMM_BASE_PATH:-/var/lib/romm}/library}"
+      EOF
+      chmod +x $out/bin/romm-watcher
+
+      runHook postInstall
+    '';
+
+    passthru = {
+      # Upstream is a uv workspace application (`package = false`), so the
+      # backend is not pip-installable; it runs from source with its
+      # dependencies on PYTHONPATH.
+      pythonEnv = python3.withPackages (
+        ps: with ps; [
+          aiohttp
+          alembic
+          anyio
+          apprise
+          asyncssh
+          authlib
+          bcrypt
+          colorama
+          cryptography
+          defusedxml
+          email-validator
+          fastapi
+          fastapi-pagination
+          gunicorn
+          httpx2
+          itsdangerous
+          jinja2
+          joserfc
+          mariadb
+          mutagen
+          mysql-connector-python
+          opentelemetry-distro
+          opentelemetry-exporter-otlp
+          opentelemetry-instrumentation-aiohttp-client
+          opentelemetry-instrumentation-fastapi
+          opentelemetry-instrumentation-httpx
+          opentelemetry-instrumentation-redis
+          opentelemetry-instrumentation-sqlalchemy
+          passlib
+          pillow
+          psycopg
+          pydantic
+          pydash
+          python-dotenv
+          python-magic
+          python-multipart
+          python-socketio
+          pyyaml
+          redis
+          rq
+          rq-scheduler
+          sentry-sdk
+          sqlalchemy
+          starlette
+          streaming-form-data
+          strsimpy
+          ua-parser
+          unidecode
+          uvicorn
+          uvicorn-worker
+          watchfiles
+          yarl
+          zipfile-inflate64
+          zstandard
+        ]
+      );
+
+      frontend = buildNpmPackage {
+        pname = "romm-frontend";
+        inherit (finalAttrs) version;
+        src = "${finalAttrs.src}/frontend";
+
+        npmDepsHash = "sha256-VvFiIZZo2yeWkP3Sa9zvvaoikCnLb9iLti76JBXg9aU=";
+        npmFlags = [ "--ignore-scripts" ];
+        makeCacheWritable = true;
+
+        installPhase = ''
+          runHook preInstall
+          cp -r dist $out
+          # merge static assets into the web root, as upstream's image does
+          chmod u+w $out/assets
+          cp -r assets/. $out/assets/
+          runHook postInstall
+          ${p7zip}/bin/7z x -y ${emulatorjs} -o$out/assets/emulatorjs
+          ${unzip}/bin/unzip -o "${ruffle}" -d $out/assets/ruffle
+        '';
+      };
+
+      tests = {
+        inherit (nixosTests) romm;
+      };
+
+      updateScript = nix-update-script {
+        extraArgs = [
+          "--subpackage"
+          "frontend"
+        ];
+      };
+    };
+
+    meta = {
+      description = "Self-hosted ROM manager and player";
+      homepage = "https://romm.app/";
+      changelog = "https://github.com/rommapp/romm/releases/tag/${finalAttrs.version}";
+      license = lib.licenses.agpl3Only;
+      maintainers = with lib.maintainers; [
+      ];
+      mainProgram = "romm";
+      platforms = lib.platforms.linux;
+    };
+  }
+)

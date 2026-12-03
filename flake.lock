@@ -24,8 +24,8 @@
     "nixpkgs": {
       "locked": {
         "lastModified": 0,
-        "narHash": "sha256-R5nauXyqyfRUFiZycFFZdkF7wl6eaUpPLst35+2nJQY=",
-        "path": "/nix/store/lff22h6g4kvy848a7z8prfb0cgmy2hgy-source",
+        "narHash": "sha256-T8KUB70oTLD9fjeCP0yS2gNVD4FiVTParnFUtZy42oI=",
+        "path": "/nix/store/8pzpdfjsqyh9scmnn2irimk7iyfig9sr-source",
         "type": "path"
       },
       "original": {
