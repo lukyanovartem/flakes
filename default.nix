@@ -13,4 +13,5 @@ rec {
   b4 = callPackage ./pkgs/b4.nix {};
   open-unleashed = callPackage ./pkgs/open-unleashed {};
   romm-full = callPackage ./pkgs/romm-full.nix {};
+  hidapi-hotplug = callPackage ./pkgs/hidapi-hotplug.nix {};
 }
