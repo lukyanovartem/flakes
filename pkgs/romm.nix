@@ -9,7 +9,7 @@
   p7zip,
   python3,
   runtimeShell,
-  _7zz, libarchive, unzip, fetchurl
+  _7zz, libarchive, fetchurl
 }:
 
 let
@@ -17,11 +17,7 @@ let
     url = "https://github.com/EmulatorJS/EmulatorJS/releases/download/v4.2.3/4.2.3.7z";
     sha256 = "07d451bc06fa3ad04ab30d9b94eb63ac34ad0babee52d60357b002bde8f3850b";
   };
-  ruffle = fetchurl {
-    url = "https://github.com/ruffle-rs/ruffle/releases/download/nightly-2025-08-14/ruffle-nightly-2025_08_14-web-selfhosted.zip";
-    sha256 = "178870c5e7dd825a8df35920dfc5328d83e53f3c4d5d95f70b1ea9cd13494151";
-  };
-in stdenvNoCC.mkDerivation (
+  in stdenvNoCC.mkDerivation (
   finalAttrs:
   let
     inherit (finalAttrs.passthru) frontend pythonEnv;
@@ -181,7 +177,6 @@ in stdenvNoCC.mkDerivation (
           cp -r assets/. $out/assets/
           runHook postInstall
           ${p7zip}/bin/7z x -y ${emulatorjs} -o$out/assets/emulatorjs
-          ${unzip}/bin/unzip -o "${ruffle}" -d $out/assets/ruffle
         '';
       };
 
