@@ -11,10 +11,8 @@ in {
   };
 
   config = mkIf cfg.enable {
-    nixpkgs.config.pulseaudio = true;
     services.pipewire.enable = true;
     services.pipewire.pulse.enable = true;
-    services.pipewire.jack.enable = true;
     security.rtkit.enable = true;
   };
 }

@@ -3,17 +3,10 @@
   stdenv,
   fetchurl,
   nix-update-script,
-  zip, snapraid, smartmontools, util-linux
+  zip, snapraid, util-linux
 }:
 
-let
-  snapraid' = snapraid.overrideAttrs (oldAttrs: rec {
-    preConfigure = ''
-      substituteInPlace cmdline/unix.c \
-        --replace "/usr/sbin/smartctl" "${lib.getExe smartmontools}"
-    '';
-  });
-in stdenv.mkDerivation (finalAttrs: {
+stdenv.mkDerivation (finalAttrs: {
   pname = "snapraid-daemon";
   version = "1.12";
   __structuredAttrs = true;
@@ -28,7 +21,7 @@ in stdenv.mkDerivation (finalAttrs: {
 
   preConfigure = ''
     substituteInPlace daemon/unix.c \
-      --replace-fail "/usr/bin/snapraid" "${lib.getExe snapraid'}"
+      --replace-fail "/usr/bin/snapraid" "${lib.getExe snapraid}"
     substituteInPlace snapraidd.service.in \
       --replace-fail "/bin/kill" "${util-linux}/bin/kill"
   '';

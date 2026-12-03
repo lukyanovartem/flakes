@@ -23,8 +23,8 @@ let
 
     pnpmDeps = fetchPnpmDeps {
       inherit pname version src setSourceRoot;
-      fetcherVersion = 3;
-      hash = "sha256-hLtIkjXaL5ey7t8+WQPut8/Cp2HNCBOd4a1xdCG2tO8=";
+      fetcherVersion = 5;
+      hash = "sha256-6uiK7EWxVOeN41JRD+uTtjhLa+/8b68oaGmq5/9OK7A=";
     };
 
     nativeBuildInputs = [
