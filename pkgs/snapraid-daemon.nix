@@ -8,22 +8,26 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "snapraid-daemon";
-  version = "1.12";
+  version = "2.2";
   __structuredAttrs = true;
   strictDeps = true;
 
   src = fetchurl {
     url = "https://github.com/amadvance/snapraid-daemon/releases/download/v${finalAttrs.version}/snapraid-daemon-${finalAttrs.version}.tar.gz";
-    hash = "sha256-o8csC67Y0eloAgabuE3TtyNUa+oIUld9dJ0NQo1vUoU=";
+    hash = "sha256-sUpyQLPlBSf6eQ9YwS5HOHu9tldIiK5NdX11/JC5TOo=";
   };
 
   nativeBuildInputs = [ zip ];
 
   preConfigure = ''
-    substituteInPlace daemon/unix.c \
+    substituteInPlace daemon/unixapp.c \
       --replace-fail "/usr/bin/snapraid" "${lib.getExe snapraid}"
     substituteInPlace snapraidd.service.in \
       --replace-fail "/bin/kill" "${util-linux}/bin/kill"
+  '';
+
+  postInstall = ''
+    install -Dm644 snapraidd.conf.example $out/snapraidd.conf.example
   '';
 
   configureFlags = [
