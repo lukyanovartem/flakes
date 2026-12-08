@@ -46,11 +46,11 @@ stdenv.mkDerivation (finalAttrs: {
     libGL
   ];
 
-  # Исправляем флаги, которые clang/gcc на Linux не понимают, 
-  # и отключаем -Werror если он есть (хотя тут -w используется)
+  # Исправляем флаги, которые clang на Linux не понимает (MSVC-only).
   postPatch = ''
-    sed -i 's/-fasm-blocks//g' port/CMakeLists.txt
-    sed -i 's/-fno-autolink//g' port/CMakeLists.txt
+    substituteInPlace port/CMakeLists.txt \
+      --replace-fail " -fasm-blocks" "" \
+      --replace-fail " -fno-autolink" ""
   '';
 
   cmakeFlags = [
@@ -64,18 +64,10 @@ stdenv.mkDerivation (finalAttrs: {
     "-DGTA2_OPENAL_DIR=${openal}"
   ];
 
-  # У проекта нет install target в CMakeLists.txt
+  # У проекта нет install target в CMakeLists.txt; бинарник reg2 собирается в корне build-директории.
   installPhase = ''
     runHook preInstall
-    mkdir -p $out/bin
-    # Бинарник лежит в корне директории сборки (которая обычно называется 'build')
-    if [ -f "reg2" ]; then
-      cp reg2 $out/bin/
-    elif [ -f "../reg2" ]; then
-      cp ../reg2 $out/bin/
-    else
-      find . -name reg2 -exec cp {} $out/bin/ \;
-    fi
+    install -Dm755 reg2 $out/bin/reg2
     runHook postInstall
   '';
 
