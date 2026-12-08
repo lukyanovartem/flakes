@@ -45,7 +45,6 @@ rustPlatform.buildRustPackage (finalAttrs: {
   ];
 
   cargoBuildFlags = [ "-p" "mm2-viewer" "-p" "mm2-launcher" ];
-  doCheck = false;
 
   postFixup =
     let

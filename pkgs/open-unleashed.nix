@@ -43,7 +43,6 @@ rustPlatform.buildRustPackage (finalAttrs: {
   cargoHash = "sha256-LmfnRLPkpmLkKaTYtoFEX67fX1h8xI3Aa846YboS0b4=";
 
   cargoBuildFlags = [ "-p" "open-unleashed" ];
-  doCheck = false;
 
   nativeBuildInputs = [
     pkg-config
