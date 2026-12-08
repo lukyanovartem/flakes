@@ -64,11 +64,29 @@ stdenv.mkDerivation (finalAttrs: {
     "-DGTA2_OPENAL_DIR=${openal}"
   ];
 
+  hardeningDisable = [ "fortify" "fortify3" ];
+
   # У проекта нет install target в CMakeLists.txt; бинарник reg2 собирается в корне build-директории.
   installPhase = ''
     runHook preInstall
     install -Dm755 reg2 $out/bin/reg2
     runHook postInstall
+  '';
+
+  # Обёртка для поиска разделяемых библиотек в Nix store (SDL3, libarchive, unshield,
+  # OpenAL и libstdc++), а также libGL, которую SDL3 загружает через dlopen.
+  postFixup = ''
+    wrapProgram $out/bin/reg2 \
+      --prefix LD_LIBRARY_PATH : "${
+        lib.makeLibraryPath [
+          sdl3
+          libarchive
+          unshield
+          openal
+          libGL
+          stdenv.cc.cc.lib
+        ]
+      }"
   '';
 
   meta = with lib; {
