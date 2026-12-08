@@ -11,7 +11,8 @@ rec {
   aula-f87pro-linux = callPackage ./pkgs/aula-f87pro-linux {};
   snapraid-daemon = callPackage ./pkgs/snapraid-daemon.nix {};
   b4 = callPackage ./pkgs/b4.nix {};
-  open-unleashed = callPackage ./pkgs/open-unleashed {};
+  open-unleashed = callPackage ./pkgs/open-unleashed.nix {};
   romm = callPackage ./pkgs/romm.nix {};
   hidapi-hotplug = callPackage ./pkgs/hidapi-hotplug.nix {};
+  openmcm2 = callPackage ./pkgs/openmcm2.nix {};
 }
