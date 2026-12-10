@@ -26,7 +26,7 @@ stdenv.mkDerivation (finalAttrs: {
     hash = "sha256-jaDkC6zyhqvo9DItteQZj21amOgrynzz63xCLkmiUfM=";
   };
 
-  # Проект ожидает, что сборка идет из подпапки port, но обращается к корню
+  # The project expects the build to be run from the port subfolder, but refers to the root
   cmakeDir = "../port";
 
   nativeBuildInputs = [
@@ -46,7 +46,7 @@ stdenv.mkDerivation (finalAttrs: {
     libGL
   ];
 
-  # Исправляем флаги, которые clang на Linux не понимает (MSVC-only).
+  # Remove flags that clang on Linux doesn't understand (MSVC-only).
   postPatch = ''
     substituteInPlace port/CMakeLists.txt \
       --replace-fail " -fasm-blocks" "" \
@@ -66,15 +66,15 @@ stdenv.mkDerivation (finalAttrs: {
 
   hardeningDisable = [ "fortify" "fortify3" ];
 
-  # У проекта нет install target в CMakeLists.txt; бинарник reg2 собирается в корне build-директории.
+  # The project has no install target in CMakeLists.txt; the reg2 binary is built in the root of the build directory.
   installPhase = ''
     runHook preInstall
     install -Dm755 reg2 $out/bin/reg2
     runHook postInstall
   '';
 
-  # Обёртка для поиска разделяемых библиотек в Nix store (SDL3, libarchive, unshield,
-  # OpenAL и libstdc++), а также libGL, которую SDL3 загружает через dlopen.
+  # Wrapper to find shared libraries in the Nix store (SDL3, libarchive, unshield,
+  # OpenAL, and libstdc++), as well as libGL which SDL3 loads via dlopen.
   postFixup = ''
     wrapProgram $out/bin/reg2 \
       --prefix LD_LIBRARY_PATH : "${
