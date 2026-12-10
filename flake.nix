@@ -11,9 +11,6 @@
     pkgs = import nixpkgs {
       inherit system;
       config.allowUnfree = true;
-      config.permittedInsecurePackages = [
-        "openexr-2.5.10" "ilmbase-2.5.10"
-      ];
     };
     wrapWine = attrs.nur.legacyPackages.${system}.repos.lucasew.packages.wrapWine;
     localPkgs = import ./default.nix { inherit pkgs wrapWine; };
