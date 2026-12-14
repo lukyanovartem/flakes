@@ -10,4 +10,5 @@ rec {
   snapraid-daemon = ./snapraid-daemon.nix;
   b4 = ./b4.nix;
   romm = ./romm.nix;
+  polystrata = ./polystrata.nix;
 }

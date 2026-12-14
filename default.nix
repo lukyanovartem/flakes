@@ -16,4 +16,5 @@ rec {
   hidapi-hotplug = callPackage ./pkgs/hidapi-hotplug.nix {};
   openmcm2 = callPackage ./pkgs/openmcm2.nix {};
   reg2 = callPackage ./pkgs/reg2.nix {};
+  polystrata = callPackage ./pkgs/polystrata.nix {};
 }
