@@ -52,7 +52,7 @@ in
       wantedBy = [ "multi-user.target" ];
       path = [ nft ];
       serviceConfig = {
-        ExecStart = "${lib.getExe pkgs.lukyanovartem.b4} --config=/var/lib/b4/b4.json --web-port ${cfg.port} ${cfg.extraOpts}";
+        ExecStart = "${lib.getExe pkgs.lukyanovartem.b4} --config=/var/lib/b4/b4.json --web-port ${toString cfg.port} ${cfg.extraOpts}";
         User = "b4";
         Group = "b4";
         StateDirectory = "b4";
