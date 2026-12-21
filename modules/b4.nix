@@ -23,6 +23,10 @@ in
       default = "";
       type = lib.types.separatedString " ";
     };
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 7000;
+    };
   };
 
   config = mkIf cfg.enable {
@@ -48,7 +52,7 @@ in
       wantedBy = [ "multi-user.target" ];
       path = [ nft ];
       serviceConfig = {
-        ExecStart = "${lib.getExe pkgs.lukyanovartem.b4} --config=/var/lib/b4/b4.json ${cfg.extraOpts}";
+        ExecStart = "${lib.getExe pkgs.lukyanovartem.b4} --config=/var/lib/b4/b4.json --web-port ${cfg.port} ${cfg.extraOpts}";
         User = "b4";
         Group = "b4";
         StateDirectory = "b4";
