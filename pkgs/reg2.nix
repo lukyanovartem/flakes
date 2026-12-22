@@ -51,6 +51,10 @@ stdenv.mkDerivation (finalAttrs: {
     substituteInPlace port/CMakeLists.txt \
       --replace-fail " -fasm-blocks" "" \
       --replace-fail " -fno-autolink" ""
+    substituteInPlace port/setup/install.cpp \
+      --replace-fail "{'s', \"Spanish\"}" "{'s', \"Spanish\"}, {'r', \"Russian\"}"
+    substituteInPlace port/src/settings.cpp \
+      --replace-fail "{'s', L\"ESPANOL\"}" "{'r', L\"RUSSIAN\"}"
   '';
 
   cmakeFlags = [
