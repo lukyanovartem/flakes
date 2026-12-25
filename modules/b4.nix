@@ -44,11 +44,22 @@ in
     security.sudo.extraConfig = ''
       Defaults:b4 !syslog, !pam_session
     '';
+    security.polkit.extraConfig = ''
+      polkit.addRule(function(action, subject) {
+        if (action.id == "org.freedesktop.systemd1.manage-units" &&
+          action.lookup("unit") == "b4.service" &&
+          subject.user == "b4") {
+            return polkit.Result.YES;
+        }
+      });
+    '';
+
     users.users.b4 = {
       group = "b4";
       isSystemUser = true;
     };
     users.groups.b4 = { };
+
     systemd.services."b4" = {
       requires = [ "network-online.target" ];
       after = [ "network-online.target" ];
