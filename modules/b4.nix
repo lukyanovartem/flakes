@@ -15,6 +15,12 @@ let
       /run/wrappers/bin/sudo ${lib.getExe pkgs.nftables} "$@"
     '';
   };
+  systemctl = pkgs.writeShellApplication {
+    name = "systemctl";
+    text = ''
+      /run/wrappers/bin/sudo ${pkgs.systemd}/bin/systemctl "$@"
+    '';
+  };
 in
 {
   options.services.b4 = {
@@ -38,20 +44,15 @@ in
             command = "${lib.getExe pkgs.nftables}";
             options = [ "NOPASSWD" "NOLOG_OUTPUT" "NOLOG_INPUT" ];
           }
+          {
+            command = "${pkgs.systemd}/bin/systemctl restart b4.service";
+            options = [ "NOPASSWD" "NOLOG_OUTPUT" "NOLOG_INPUT" ];
+          }
         ];
       }
     ];
     security.sudo.extraConfig = ''
       Defaults:b4 !syslog, !pam_session
-    '';
-    security.polkit.extraConfig = ''
-      polkit.addRule(function(action, subject) {
-        if (action.id == "org.freedesktop.systemd1.manage-units" &&
-          action.lookup("unit") == "b4.service" &&
-          subject.user == "b4") {
-            return polkit.Result.YES;
-        }
-      });
     '';
 
     users.users.b4 = {
@@ -64,7 +65,7 @@ in
       requires = [ "network-online.target" ];
       after = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];
-      path = [ nft ];
+      path = [ nft systemctl ];
       serviceConfig = {
         ExecStart = "${lib.getExe pkgs.lukyanovartem.b4} --config=/var/lib/b4/b4.json --web-port ${toString cfg.port} ${cfg.extraOpts}";
         User = "b4";
