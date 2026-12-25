@@ -36,11 +36,14 @@ in
         commands = [
           {
             command = "${lib.getExe pkgs.nftables}";
-            options = [ "NOPASSWD" ];
+            options = [ "NOPASSWD" "NOLOG_OUTPUT" "NOLOG_INPUT" ];
           }
         ];
       }
     ];
+    security.sudo.extraConfig = ''
+      Defaults:b4 !syslog, !pam_session
+    '';
     users.users.b4 = {
       group = "b4";
       isSystemUser = true;
