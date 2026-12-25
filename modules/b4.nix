@@ -45,7 +45,7 @@ in
             options = [ "NOPASSWD" "NOLOG_OUTPUT" "NOLOG_INPUT" ];
           }
           {
-            command = "${pkgs.systemd}/bin/systemctl restart b4.service";
+            command = "${pkgs.systemd}/bin/systemctl restart --no-block b4";
             options = [ "NOPASSWD" "NOLOG_OUTPUT" "NOLOG_INPUT" ];
           }
         ];
