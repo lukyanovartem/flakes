@@ -10,12 +10,6 @@
   pkg-config,
 }:
 
-let
-  # Hash of the tarball for commit 890006befa7e2c2d25098e34a6ba2785a0f238a0
-  # computed with: nix-hash --type sha256 /tmp/opencode/racers-portable.tar.gz
-  # We use fetchSubmodules = true to get miniaudio dependency.
-  racers_portable_rev = "890006befa7e2c2d25098e34a6ba2785a0f238a0";
-in
 stdenv.mkDerivation (finalAttrs: {
   pname = "racers-portable";
   # Use a descriptive version based on the commit date
@@ -24,9 +18,9 @@ stdenv.mkDerivation (finalAttrs: {
   src = fetchFromGitHub {
     owner = "isledecomp";
     repo = "racers-portable";
-    rev = racers_portable_rev;
+    rev = "890006befa7e2c2d25098e34a6ba2785a0f238a0";
     # Hash of the GitHub tarball for this commit
-    hash = "sha256-cfe590c173bca967a4549709b09091f9ecc18d6f7b530ed6c54025e0c04e0f28";
+    hash = "sha256-N1IxR2YSeKzo5OJWMaUU9fZoR1fFqd16kauWrDdWzsU=";
     fetchSubmodules = true;
   };
 
@@ -34,6 +28,7 @@ stdenv.mkDerivation (finalAttrs: {
     cmake
     ninja
     makeWrapper
+    pkg-config
   ];
 
   buildInputs = [
@@ -50,18 +45,19 @@ stdenv.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
     install -Dm755 LEGORacers $out/bin/LEGORacers
+    install -Dm755 libGolDP.so $out/lib/libGolDP.so
     runHook postInstall
   '';
 
   postFixup = ''
     wrapProgram $out/bin/LEGORacers \
-      --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath [ sdl3 libGL ]}"
+      --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath [ sdl3 libGL ]}:$out/lib"
   '';
 
   meta = with lib; {
     description = "Portable version of LEGO Racers (1999)";
     homepage = "https://github.com/isledecomp/racers-portable";
-    license = lib.licenses.GPLv3;
+    license = lib.licenses.gpl3;
     platforms = platforms.linux;
     mainProgram = "LEGORacers";
   };
