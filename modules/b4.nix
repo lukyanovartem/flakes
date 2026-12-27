@@ -15,6 +15,12 @@ let
       /run/wrappers/bin/sudo ${lib.getExe pkgs.nftables} "$@"
     '';
   };
+  systemctl = pkgs.writeShellApplication {
+    name = "systemctl";
+    text = ''
+      /run/wrappers/bin/sudo ${pkgs.systemd}/bin/systemctl "$@"
+    '';
+  };
 in
 {
   options.services.b4 = {
@@ -36,21 +42,30 @@ in
         commands = [
           {
             command = "${lib.getExe pkgs.nftables}";
-            options = [ "NOPASSWD" ];
+            options = [ "NOPASSWD" "NOLOG_OUTPUT" "NOLOG_INPUT" ];
+          }
+          {
+            command = "${pkgs.systemd}/bin/systemctl restart --no-block b4";
+            options = [ "NOPASSWD" "NOLOG_OUTPUT" "NOLOG_INPUT" ];
           }
         ];
       }
     ];
+    security.sudo.extraConfig = ''
+      Defaults:b4 !syslog, !pam_session
+    '';
+
     users.users.b4 = {
       group = "b4";
       isSystemUser = true;
     };
     users.groups.b4 = { };
+
     systemd.services."b4" = {
       requires = [ "network-online.target" ];
       after = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];
-      path = [ nft ];
+      path = [ nft systemctl ];
       serviceConfig = {
         ExecStart = "${lib.getExe pkgs.lukyanovartem.b4} --config=/var/lib/b4/b4.json --web-port ${toString cfg.port} ${cfg.extraOpts}";
         User = "b4";
