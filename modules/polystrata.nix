@@ -127,6 +127,8 @@ in
       }
     ];
 
+    environment.systemPackages = with pkgs.lukyanovartem; [ polystrata ];
+
     networking.firewall.allowedTCPPorts = lib.optional cfg.openFirewall cfg.port;
 
     users.users.${cfg.user} = lib.mkIf (cfg.user == "polystrata") {
