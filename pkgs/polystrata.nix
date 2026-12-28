@@ -157,7 +157,8 @@ stdenv.mkDerivation (finalAttrs: {
       --replace-fail 'cfg_path = ROOT / f"strata-{tag.lower()}.json"' 'cfg_path = home() / f"strata-{tag.lower()}.json"' \
       --replace-fail '"log": str(ROOT / f"strata-{tag.lower()}.log")' '"log": str(home() / f"strata-{tag.lower()}.log")' \
       --replace-fail 'eng = ROOT / ENGINE_POLY_DIR' 'eng = home() / ENGINE_POLY_DIR' \
-      --replace-fail 'prev = ROOT / ENGINE_POLY_DIR / "BUILD.json"' 'prev = home() / ENGINE_POLY_DIR / "BUILD.json"'
+      --replace-fail 'prev = ROOT / ENGINE_POLY_DIR / "BUILD.json"' 'prev = home() / ENGINE_POLY_DIR / "BUILD.json"' \
+      --replace-fail '    tmp.write_text(json.dumps(cfg, indent=1), encoding="utf-8")' '    cfg["lazy_load"] = True; tmp.write_text(json.dumps(cfg, indent=1), encoding="utf-8")'
 
     # polystrata.py finds installed models beside itself (ROOT); in the store
     # they live under the control install dir.
