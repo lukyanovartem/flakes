@@ -1,0 +1,912 @@
+From 79694ee5eba5772d05a5ed19dde4c60050728bf2 Mon Sep 17 00:00:00 2001
+From: Artem Lukyanov <225559172+lukyanovartem@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:17:52 +0300
+Subject: [PATCH] Add Finnish and Russian localization support
+
+The original binary shipped nine languages with hard-coded language
+indices. This port adds the Finnish and Russian localizations found in
+the retail data (MENUDATA\FINNISH and MENUDATA\RUSSIAN) while keeping
+the decompiled files as close to the original as possible: all
+port-only code lives in LEGORacers/include/portlang.h and
+LEGORacers/src/portlang.cpp, plus three declarations in
+common/include/golstringtable.h.
+
+Localize MENUNAME.SRF lookups by canonical English name
+
+Localized MENUNAME.SRF tables are reordered or extended (the Russian
+table has 357 entries against 333 in English), so hard-coded string
+indices resolve to the wrong resources and crash the game (e.g.
+selecting a racer with Russian data). Menu code now resolves resource
+names through MenuStringByName(), which looks the canonical English
+name up by content and falls back to the raw index when the name is
+unknown. Applied in MenuScreen::LoadImagesAndFonts,
+LoadStylesAndBindings, GetStyleEntry, GetBindingEntry,
+MenuManager::LoadCursor, EditDriverScreen and
+RacerModelScreenBase animation lookups.
+
+Remap MENUTEXT.SRF string indices for the Russian table
+
+The Russian MENUTEXT.SRF is the only table with 222 entries: it inserts
+a "Russian" language name at 0xa7 and appends 29 strings, shifting
+every index >= 0xa7 by one. Menu code keeps English indices as
+canonical, so MenuTextStringIndex() remaps them at the two widget
+resolution points (MenuTextLabel::SetStringByIndex and
+MenuTextButton::CreateLabel) instead of patching individual screens.
+
+Extend the language picker to eleven languages
+
+Menu language indices are the picker's carousel positions: Finnish is
+9 and Russian 10 (the original binary had Finnish at 10).
+PickLanguageScreen creates eleven labels, reading the Russian name
+straight from the MENUTEXT table since it has no canonical index, and
+grows m_languageLabels to 11 entries.
+
+Wire the new indices through the language switches
+
+menuscenescreen.cpp and racesession.cpp keep their original per-language
+switch statements, extended with the finnish (case 9) and russian
+(case 10) cases; gamestate.cpp restores the original
+g_menuLanguageDirectories array extended to eleven entries, and the
+registry language mapping gains 0x0019 -> Russian with Finnish fixed
+to 9. This makes the game load MENUDATA\RUSSIAN resources, finnish.srf
+and russian.srf cutscene dialogue, and the Russian registry language
+id.
+---
+ .../include/menu/screens/picklanguagescreen.h |   2 +-
+ LEGORacers/include/portlang.h                 |  30 ++
+ LEGORacers/src/menu/menumanager.cpp           |   5 +-
+ .../src/menu/screens/editdriverscreen.cpp     |   9 +-
+ .../src/menu/screens/menuscenescreen.cpp      |   5 +-
+ LEGORacers/src/menu/screens/menuscreen.cpp    |  17 +-
+ .../src/menu/screens/picklanguagescreen.cpp   |  16 +-
+ .../src/menu/screens/racermodelscreenbase.cpp |   9 +-
+ .../src/menu/widgets/menutextbutton.cpp       |   8 +-
+ LEGORacers/src/menu/widgets/menutextlabel.cpp |   5 +-
+ LEGORacers/src/portlang.cpp                   | 446 ++++++++++++++++++
+ LEGORacers/src/race/racesession.cpp           |   7 +-
+ LEGORacers/src/save/gamestate.cpp             |  15 +-
+ common/include/golstringtable.h               |   4 +
+ 14 files changed, 560 insertions(+), 18 deletions(-)
+ create mode 100644 LEGORacers/include/portlang.h
+ create mode 100644 LEGORacers/src/portlang.cpp
+
+diff --git a/LEGORacers/include/menu/screens/picklanguagescreen.h b/LEGORacers/include/menu/screens/picklanguagescreen.h
+index f813cae..9c608c4 100644
+--- a/LEGORacers/include/menu/screens/picklanguagescreen.h
++++ b/LEGORacers/include/menu/screens/picklanguagescreen.h
+@@ -32,7 +32,7 @@ class PickLanguageScreen : public MenuGameScreen {
+ 	MenuTextLabel m_infoLabel;                // 0x03c4
+ 	MenuSelector m_languageSelector;          // 0x043c
+ 	MenuCarouselNavigator m_languageCarousel; // 0x0e30
+-	MenuTextLabel m_languageLabels[9];        // 0x0ec4
++	MenuTextLabel m_languageLabels[11];       // 0x0ec4
+ 	MenuTextButton m_backButton;              // 0x12fc
+ };
+ 
+diff --git a/LEGORacers/include/portlang.h b/LEGORacers/include/portlang.h
+new file mode 100644
+index 0000000..ad3155d
+--- /dev/null
++++ b/LEGORacers/include/portlang.h
+@@ -0,0 +1,30 @@
++#ifndef PORTLANG_H
++#define PORTLANG_H
++
++#include "golstringtable.h"
++
++// Port-only language support helpers.
++//
++// All code that exists solely to support the Finnish and Russian localizations
++// (added by this port on top of the original nine-language binary) is declared
++// here and implemented in portlang.cpp, so the decompiled screens and widgets
++// stay as close to the original binary as possible. When rebasing the port
++// onto a new game release, portlang.h/portlang.cpp and golstringtable.h are
++// the only port-specific places to re-check.
++
++class GolString;
++
++// Copy the string at a canonical MENUNAME.SRF index from p_table, resolving it
++// by canonical English name first and falling back to the raw index lookup
++// when the name is unknown or resolves to an empty string.
++void MenuStringByName(GolStringTable* p_table, undefined2 p_index, GolString* p_string);
++
++// Canonical (English) MENUTEXT.SRF index -> the index actually used by
++// p_table. Only the Russian table (222 strings) differs; every other table
++// maps indices to themselves.
++undefined2 MenuTextStringIndex(const GolStringTable* p_table, undefined2 p_index);
++
++// TRUE when p_table is the Russian MENUTEXT.SRF.
++LegoBool32 IsRussianMenuTextTable(const GolStringTable* p_table);
++
++#endif // PORTLANG_H
+diff --git a/LEGORacers/src/menu/menumanager.cpp b/LEGORacers/src/menu/menumanager.cpp
+index 51bd4b7..3e57015 100644
+--- a/LEGORacers/src/menu/menumanager.cpp
++++ b/LEGORacers/src/menu/menumanager.cpp
+@@ -24,6 +24,7 @@
+ #include "material/goltexturelist.h"
+ #include "menu/menuscreenid.h"
+ #include "menu/screens/menugamescreen.h"
++#include "portlang.h"
+ #include "race/raceconstants.h"
+ #include "race/racemoderunner.h"
+ #include "render/golcommondrawstate.h"
+@@ -330,7 +331,9 @@ void MenuManager::InitializeInputDispatcher()
+ 	GolName name;
+ 	MenuInputDispatcher::InitStruct initStruct;
+ 
+-	m_menuNameStrings.CopyStringByIndex(&m_cursorImageName, c_menuCursorImageName);
++	// Resolve via canonical English name (localized MENUNAME.SRF tables
++	// have shifted indices).
++	MenuStringByName(&m_menuNameStrings, c_menuCursorImageName, &m_cursorImageName);
+ 	m_cursorImageName.CopyToBuf8(name);
+ 
+ 	initStruct.m_golExport = m_golExport;
+diff --git a/LEGORacers/src/menu/screens/editdriverscreen.cpp b/LEGORacers/src/menu/screens/editdriverscreen.cpp
+index e2b7ccb..3b01caa 100644
+--- a/LEGORacers/src/menu/screens/editdriverscreen.cpp
++++ b/LEGORacers/src/menu/screens/editdriverscreen.cpp
+@@ -8,6 +8,7 @@
+ #include "menu/menudialog.h"
+ #include "menu/menugamecontext.h"
+ #include "menu/menuscreencreateparams.h"
++#include "portlang.h"
+ #include "racer/drivercosmetics.h"
+ #include "save/memorycardsavegame.h"
+ #include "save/saverecordlist.h"
+@@ -241,7 +242,9 @@ LegoS32 EditDriverScreen::PickNextAnimation()
+ 		g_randomTableIndex = (g_randomTableIndex + 1) & 0x3ff;
+ 		LegoU16 random = g_randomTable[g_randomTableIndex];
+ 		LegoU16 textIdIndex = static_cast<LegoU16>(static_cast<LegoS32>(random) % 8);
+-		m_menuNameStrings->CopyStringByIndex(&string, g_idleAnimTextIds[textIdIndex]);
++		// Resolve via canonical English name (localized MENUNAME.SRF tables
++		// have shifted indices).
++		MenuStringByName(m_menuNameStrings, g_idleAnimTextIds[textIdIndex], &string);
+ 	}
+ 
+ 	GolName name;
+@@ -273,7 +276,9 @@ void EditDriverScreen::PlayExitAnimation()
+ 	g_randomTableIndex = (g_randomTableIndex + 1) & 0x3ff;
+ 	LegoU16 random = g_randomTable[g_randomTableIndex];
+ 	LegoS32 textIdIndex = static_cast<LegoS32>(random) % 2;
+-	m_menuNameStrings->CopyStringByIndex(&string, g_exitAnimTextIds[textIdIndex]);
++	// Resolve via canonical English name (localized MENUNAME.SRF tables
++	// have shifted indices).
++	MenuStringByName(m_menuNameStrings, g_exitAnimTextIds[textIdIndex], &string);
+ 	string.CopyToBuf8(name);
+ 
+ 	LegoS32 partIndex = m_modelSlot.GetBodyModelPart()->GetPartIndex(name);
+diff --git a/LEGORacers/src/menu/screens/menuscenescreen.cpp b/LEGORacers/src/menu/screens/menuscenescreen.cpp
+index d22d26d..ce93d51 100644
+--- a/LEGORacers/src/menu/screens/menuscenescreen.cpp
++++ b/LEGORacers/src/menu/screens/menuscenescreen.cpp
+@@ -114,10 +114,13 @@ LegoBool32 MenuSceneScreen::Initialize(MenuGameContext* p_context, MenuScreenCre
+ 		case 8:
+ 			::strcpy(languageFile, g_dutchName);
+ 			break;
++		// Port-only: language indices are the picker's carousel positions
++		// (9=finnish, 10=russian); the original binary had Finnish at 10.
+ 		case 9:
++			::strcpy(languageFile, g_finnishName);
+ 			break;
+ 		case 10:
+-			::strcpy(languageFile, g_finnishName);
++			::strcpy(languageFile, "russian");
+ 			break;
+ 		}
+ 
+diff --git a/LEGORacers/src/menu/screens/menuscreen.cpp b/LEGORacers/src/menu/screens/menuscreen.cpp
+index 1e74bdf..4022149 100644
+--- a/LEGORacers/src/menu/screens/menuscreen.cpp
++++ b/LEGORacers/src/menu/screens/menuscreen.cpp
+@@ -25,6 +25,7 @@
+ #include "menu/widgets/menutriangle.h"
+ #include "menu/widgets/menuwidget.h"
+ #include "menu/widgets/optionsrow.h"
++#include "portlang.h"
+ #include "render/golcommondrawstate.h"
+ #include "render/gold3drenderdevice.h"
+ #include "render/goldrawstate.h"
+@@ -168,7 +169,9 @@ LegoBool32 MenuScreen::LoadImagesAndFonts(MenuScreenCreateParams* p_createParams
+ 		return TRUE;
+ 	}
+ 
+-	m_menuNameStrings->CopyStringByIndex(&string, m_resourceMenuId);
++	// Resolve the resource name via its canonical English name (localized
++	// MENUNAME.SRF tables have shifted indices).
++	MenuStringByName(m_menuNameStrings, m_resourceMenuId, &string);
+ 
+ 	LegoChar fileName[16];
+ 	string.CopyToString(fileName);
+@@ -209,7 +212,9 @@ LegoBool32 MenuScreen::LoadStylesAndBindings(MenuScreenCreateParams* p_createPar
+ 		return TRUE;
+ 	}
+ 
+-	m_menuNameStrings->CopyStringByIndex(&string, m_resourceMenuId);
++	// Resolve the resource name via its canonical English name (localized
++	// MENUNAME.SRF tables have shifted indices).
++	MenuStringByName(m_menuNameStrings, m_resourceMenuId, &string);
+ 
+ 	LegoChar fileName[16];
+ 	string.CopyToString(fileName);
+@@ -404,7 +409,9 @@ void* MenuScreen::GetStyleEntry(undefined2 p_source)
+ 	GolString string;
+ 	GolName name;
+ 
+-	m_menuNameStrings->CopyStringByIndex(&string, p_source);
++	// Resolve via canonical English name (localized MENUNAME.SRF tables
++	// have shifted indices).
++	MenuStringByName(m_menuNameStrings, p_source, &string);
+ 	string.CopyToBuf8(name);
+ 	return GetActiveStyles()->FindStyle(name);
+ }
+@@ -415,7 +422,9 @@ void* MenuScreen::GetBindingEntry(undefined2 p_source)
+ 	GolString string;
+ 	GolName name;
+ 
+-	m_menuNameStrings->CopyStringByIndex(&string, p_source);
++	// Resolve via canonical English name (localized MENUNAME.SRF tables
++	// have shifted indices).
++	MenuStringByName(m_menuNameStrings, p_source, &string);
+ 	string.CopyToBuf8(name);
+ 	return GetMenuInputBindings()->ResolveEntryByName(name);
+ }
+diff --git a/LEGORacers/src/menu/screens/picklanguagescreen.cpp b/LEGORacers/src/menu/screens/picklanguagescreen.cpp
+index f568872..9d331e4 100644
+--- a/LEGORacers/src/menu/screens/picklanguagescreen.cpp
++++ b/LEGORacers/src/menu/screens/picklanguagescreen.cpp
+@@ -3,6 +3,7 @@
+ #include "menu/menugamecontext.h"
+ #include "menu/menuscreencreateparams.h"
+ #include "menu/menuscreenid.h"
++#include "portlang.h"
+ #include "silhouettemasks.h"
+ 
+ // This object's copies of the silhouettemasks.h flags.
+@@ -35,11 +36,24 @@ void PickLanguageScreen::CreateWidgets()
+ 	CreateCarousel(&m_languageCarousel, 0x3d, 0x3b);
+ 	CreateSelector(&m_languageSelector, &m_languageCarousel, 0x137, 0x4c);
+ 
+-	for (LegoS32 i = 0; i < 9; i++) {
++	// Ten language names are shared by every localization (indices 0x9d-0xa6).
++	// Only the Russian MENUTEXT.SRF carries an eleventh name ("Russian") at
++	// 0xa7, which has no canonical English index (0xa7 is "STEREO" in every
++	// other table), so it bypasses the canonical index mapping and is only
++	// offered when the loaded table actually provides it.
++	for (LegoS32 i = 0; i < 10; i++) {
+ 		CreateTextLabel(&m_languageLabels[i], 0x96, 0x37, i + 0x9d);
+ 		m_languageCarousel.AddItem(&m_languageLabels[i]);
+ 	}
+ 
++	if (IsRussianMenuTextTable(m_menuTextStrings)) {
++		GolString russianName;
++		m_menuTextStrings->CopyStringByIndex(&russianName, 0xa7);
++		CreateTextLabel(&m_languageLabels[10], 0x96, 0x37, 0xa7);
++		m_languageLabels[10].SetString(&russianName, TRUE);
++		m_languageCarousel.AddItem(&m_languageLabels[10]);
++	}
++
+ 	CreateTextButton(&m_backButton, 0x3f, 0x43, 0x10);
+ }
+ 
+diff --git a/LEGORacers/src/menu/screens/racermodelscreenbase.cpp b/LEGORacers/src/menu/screens/racermodelscreenbase.cpp
+index b2b3e63..f159ab5 100644
+--- a/LEGORacers/src/menu/screens/racermodelscreenbase.cpp
++++ b/LEGORacers/src/menu/screens/racermodelscreenbase.cpp
+@@ -10,6 +10,7 @@
+ #include "golstring.h"
+ #include "golstringtable.h"
+ #include "menu/menugamecontext.h"
++#include "portlang.h"
+ #include "racer/drivercosmetics.h"
+ #include "silhouettemasks.h"
+ #include "world/golworlddatabase.h"
+@@ -482,7 +483,9 @@ LegoS32 RacerModelScreenBase::PickRandomAnimation()
+ 	g_randomTableIndex = (g_randomTableIndex + 1) & 0x3ff;
+ 	LegoU16 random = g_randomTable[g_randomTableIndex];
+ 	LegoU16 textIdIndex = static_cast<LegoU16>(static_cast<LegoS32>(random) % divisor);
+-	m_menuNameStrings->CopyStringByIndex(&string, g_racerIdleAnimTextIds[textIdIndex]);
++	// Resolve via canonical English name (localized MENUNAME.SRF tables
++	// have shifted indices).
++	MenuStringByName(m_menuNameStrings, g_racerIdleAnimTextIds[textIdIndex], &string);
+ 	string.CopyToBuf8(modelName);
+ 	return m_modelParts.GetPartIndex(modelName);
+ }
+@@ -512,7 +515,9 @@ void RacerModelScreenBase::PlayRandomNamedAnimation(LegoS32 p_index)
+ 	g_randomTableIndex = (g_randomTableIndex + 1) & 0x3ff;
+ 	LegoU16 random = g_randomTable[g_randomTableIndex];
+ 	LegoS32 textIdIndex = static_cast<LegoS32>(random) % 3;
+-	m_menuNameStrings->CopyStringByIndex(&string, g_racerSelectAnimTextIds[textIdIndex]);
++	// Resolve via canonical English name (localized MENUNAME.SRF tables
++	// have shifted indices).
++	MenuStringByName(m_menuNameStrings, g_racerSelectAnimTextIds[textIdIndex], &string);
+ 	string.CopyToBuf8(modelName);
+ 
+ 	LegoS32 partIndex = m_modelParts.GetPartIndex(modelName);
+diff --git a/LEGORacers/src/menu/widgets/menutextbutton.cpp b/LEGORacers/src/menu/widgets/menutextbutton.cpp
+index 85262f9..dd98b28 100644
+--- a/LEGORacers/src/menu/widgets/menutextbutton.cpp
++++ b/LEGORacers/src/menu/widgets/menutextbutton.cpp
+@@ -3,6 +3,7 @@
+ #include "font/golfont.h"
+ #include "golstringtable.h"
+ #include "image/golimage.h"
++#include "portlang.h"
+ 
+ #include <string.h>
+ 
+@@ -55,7 +56,12 @@ LegoBool32 MenuTextButton::CreateLabel(CreateParams* p_createParams, MenuStyleTa
+ 	::memset(&createParams, 0, sizeof(createParams));
+ 	::memcpy(&createParams, p_createParams, sizeof(MenuWidget::CreateParams));
+ 
+-	p_createParams->m_stringTable->CopyStringByIndex(&string, p_createParams->m_stringId);
++	// Measure the string the label will actually show: p_stringId is a
++	// canonical (English) index, remapped per table (see SetStringByIndex).
++	p_createParams->m_stringTable->CopyStringByIndex(
++		&string,
++		MenuTextStringIndex(p_createParams->m_stringTable, p_createParams->m_stringId)
++	);
+ 
+ 	Rect source;
+ 	p_createParams->m_stateFonts[0]->MeasureString(&string, &source.m_right, &source.m_bottom);
+diff --git a/LEGORacers/src/menu/widgets/menutextlabel.cpp b/LEGORacers/src/menu/widgets/menutextlabel.cpp
+index fb1c7a9..53d3a2f 100644
+--- a/LEGORacers/src/menu/widgets/menutextlabel.cpp
++++ b/LEGORacers/src/menu/widgets/menutextlabel.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "font/golfont.h"
+ #include "golstringtable.h"
++#include "portlang.h"
+ 
+ DECOMP_SIZE_ASSERT(MenuTextLabel, 0x78)
+ DECOMP_SIZE_ASSERT(MenuTextLabel::CreateParams, 0x48)
+@@ -57,7 +58,9 @@ void MenuTextLabel::SetStringByIndex(undefined2 p_stringId, undefined4 p_remeasu
+ {
+ 	GolString string;
+ 
+-	m_stringTable->CopyStringByIndex(&string, p_stringId);
++	// p_stringId is a canonical (English) index; remap it for tables whose
++	// layout differs (the Russian MENUTEXT.SRF shifts indices >= 0xa7).
++	m_stringTable->CopyStringByIndex(&string, MenuTextStringIndex(m_stringTable, p_stringId));
+ 	SetString(&string, p_remeasure);
+ }
+ 
+diff --git a/LEGORacers/src/portlang.cpp b/LEGORacers/src/portlang.cpp
+new file mode 100644
+index 0000000..d56227b
+--- /dev/null
++++ b/LEGORacers/src/portlang.cpp
+@@ -0,0 +1,446 @@
++// Port-only language support: canonical MENUNAME.SRF name table and localized
++// MENUTEXT.SRF index remapping.
++// Everything that exists solely for the Finnish/Russian localizations added by
++// this port lives here (plus the declarations in golstringtable.h), so the
++// decompiled screens and widgets stay as close to the original binary as
++// possible. When rebasing onto a new game release, this file is the main
++// place to re-check.
++
++#include "portlang.h"
++
++#include "golstring.h"
++
++// Canonical English MENUNAME.SRF names, in table-index order (0x000-0x14c).
++// Localized installs ship a reordered or extended MENUNAME.SRF (the Russian
++// table, for example, has 357 entries), so the hard-coded resource indices
++// used throughout the screens no longer address the intended name. This table
++// pins every index to its canonical English name; callers resolve that name
++// against whichever MENUNAME.SRF is loaded.
++static const LegoChar* const g_menuNameMap[] = {
++	"testmenu", // 0x000
++	"splash",   // 0x001
++	"mainmenu", // 0x002
++	"garage",   // 0x003
++	"pickset",  // 0x004
++	"circrace", // 0x005
++	"singrace", // 0x006
++	"tuneup",   // 0x007
++	"options",  // 0x008
++	"control",  // 0x009
++	"control1", // 0x00a
++	"control2", // 0x00b
++	"pickmem",  // 0x00c
++	"pause",    // 0x00d
++	"carbuild", // 0x00e
++	"editdrvr", // 0x00f
++	"drvrlice", // 0x010
++	"editcar",  // 0x011
++	"selchas",  // 0x012
++	"pickrcr",  // 0x013
++	"pickrcr",  // 0x014
++	"pickrcr",  // 0x015
++	"c_award1", // 0x016
++	"c_award2", // 0x017
++	"c_award3", // 0x018
++	"c_award4", // 0x019
++	"wincar",   // 0x01a
++	"winrrcar", // 0x01b
++	"winvvcar", // 0x01c
++	"ttrial",   // 0x01d
++	"multipic", // 0x01e
++	"circuit1", // 0x01f
++	"circuit2", // 0x020
++	"circuit3", // 0x021
++	"circuit4", // 0x022
++	"circuit5", // 0x023
++	"circuit6", // 0x024
++	"circuit7", // 0x025
++	"mainintr", // 0x026
++	"credits",  // 0x027
++	"legal",    // 0x028
++	"legointr", // 0x029
++	"n64start", // 0x02a
++	"n64intr",  // 0x02b
++	"picklang", // 0x02c
++	"loadall",  // 0x02d
++	"loadcard", // 0x02e
++	"lccreate", // 0x02f
++	"saveall",  // 0x030
++	"savecard", // 0x031
++	"savegame", // 0x032
++	"rumble",   // 0x033
++	"rumblein", // 0x034
++	"rumblout", // 0x035
++	"arrow",    // 0x036
++	"menufont", // 0x037
++	"tinyfont", // 0x038
++	"font_emb", // 0x039
++	"banner",   // 0x03a
++	"picker",   // 0x03b
++	"blue",     // 0x03c
++	"textbox",  // 0x03d
++	"imagebox", // 0x03e
++	"goback",   // 0x03f
++	"gonext",   // 0x040
++	"gorace",   // 0x041
++	"nubutton", // 0x042
++	"buttonla", // 0x043
++	"buttonra", // 0x044
++	"buttonca", // 0x045
++	"buttonch", // 0x046
++	"brickbox", // 0x047
++	"roundbox", // 0x048
++	"backdrp",  // 0x049
++	"arrowrs",  // 0x04a
++	"arrowls",  // 0x04b
++	"textcont", // 0x04c
++	"imagecon", // 0x04d
++	"chck",     // 0x04e
++	"clear32",  // 0x04f
++	"abutton",  // 0x050
++	"bbutton",  // 0x051
++	"racers",   // 0x052
++	"racers1",  // 0x053
++	"racers2",  // 0x054
++	"circuit",  // 0x055
++	"single",   // 0x056
++	"vs",       // 0x057
++	"time",     // 0x058
++	"quit",     // 0x059
++	"legohost", // 0x05a
++	"hosting",  // 0x05b
++	"champtxt", // 0x05c
++	"racename", // 0x05d
++	"dimmer",   // 0x05e
++	"circtext", // 0x05f
++	"numbtext", // 0x060
++	"circ1",    // 0x061
++	"circ2",    // 0x062
++	"circ3",    // 0x063
++	"circ4",    // 0x064
++	"circ5",    // 0x065
++	"circ6",    // 0x066
++	"circ7",    // 0x067
++	"circ7",    // 0x068
++	"racesel",  // 0x069
++	"besttime", // 0x06a
++	"besttype", // 0x06b
++	"bestname", // 0x06c
++	"timestat", // 0x06d
++	"showcase", // 0x06e
++	"show2",    // 0x06f
++	"rcont",    // 0x070
++	"rcont",    // 0x071
++	"storage1", // 0x072
++	"storage2", // 0x073
++	"breath1",  // 0x074
++	"breath2",  // 0x075
++	"sway",     // 0x076
++	"swayf",    // 0x077
++	"watch",    // 0x078
++	"hips",     // 0x079
++	"tapfoot",  // 0x07a
++	"hey!",     // 0x07b
++	"jump",     // 0x07c
++	"ta-da",    // 0x07d
++	"yes!",     // 0x07e
++	"spin",     // 0x07f
++	"kiss",     // 0x080
++	"look",     // 0x081
++	"kick",     // 0x082
++	"head1",    // 0x083
++	"chest",    // 0x084
++	"leg",      // 0x085
++	"left1",    // 0x086
++	"left2",    // 0x087
++	"right1",   // 0x088
++	"right2",   // 0x089
++	"ok",       // 0x08a
++	"cancel",   // 0x08b
++	"okicon",   // 0x08c
++	"backicon", // 0x08d
++	"racer1",   // 0x08e
++	"racer2",   // 0x08f
++	"newracer", // 0x090
++	"editracr", // 0x091
++	"copyracr", // 0x092
++	"delracer", // 0x093
++	"testtrck", // 0x094
++	"selector", // 0x095
++	"context",  // 0x096
++	"showcase", // 0x097
++	"editlice", // 0x098
++	"dialog",   // 0x099
++	"build",    // 0x09a
++	"ripapart", // 0x09b
++	"qbuild",   // 0x09c
++	"setimage", // 0x09d
++	"bricks",   // 0x09e
++	"race",     // 0x09f
++	"space",    // 0x0a0
++	"castle",   // 0x0a1
++	"pirate",   // 0x0a2
++	"islander", // 0x0a3
++	"magical",  // 0x0a4
++	"adventur", // 0x0a5
++	"jungle",   // 0x0a6
++	"alien",    // 0x0a7
++	"rr",       // 0x0a8
++	"vv",       // 0x0a9
++	"sets",     // 0x0aa
++	"sexbox",   // 0x0ab
++	"pieces",   // 0x0ac
++	"piecebox", // 0x0ad
++	"piecesel", // 0x0ae
++	"pieceset", // 0x0af
++	"icon",     // 0x0b0
++	"addbrik",  // 0x0b1
++	"rotbrik",  // 0x0b2
++	"undobrik", // 0x0b3
++	"crocker",  // 0x0b4
++	"procker",  // 0x0b5
++	"exitdoor", // 0x0b6
++	"car",      // 0x0b7
++	"piece",    // 0x0b8
++	"as",       // 0x0b9
++	"brick",    // 0x0ba
++	"brick2",   // 0x0bb
++	"brick3",   // 0x0bc
++	"brckarrw", // 0x0bd
++	"bs",       // 0x0be
++	"cameras",  // 0x0bf
++	"start",    // 0x0c0
++	"stick",    // 0x0c1
++	"zs",       // 0x0c2
++	"done",     // 0x0c3
++	"dpad1",    // 0x0c4
++	"dpad2",    // 0x0c5
++	"lshift",   // 0x0c6
++	"rshift",   // 0x0c7
++	"hatsel",   // 0x0c8
++	"facesel",  // 0x0c9
++	"torsosel", // 0x0ca
++	"legsel",   // 0x0cb
++	"partcont", // 0x0cc
++	"partbox",  // 0x0cd
++	"headbox",  // 0x0ce
++	"partpk",   // 0x0cf
++	"platform", // 0x0d0
++	"lights",   // 0x0d1
++	"mix",      // 0x0d2
++	"check",    // 0x0d3
++	"shaking",  // 0x0d4
++	"picbox",   // 0x0d5
++	"license",  // 0x0d6
++	"textedit", // 0x0d7
++	"editbox",  // 0x0d8
++	"firstbox", // 0x0d9
++	"fname",    // 0x0da
++	"ftext",    // 0x0db
++	"swapface", // 0x0dc
++	"gold",     // 0x0dd
++	"silver",   // 0x0de
++	"bronze",   // 0x0df
++	"trophy1",  // 0x0e0
++	"trophy2",  // 0x0e1
++	"trophy3",  // 0x0e2
++	"trophy4",  // 0x0e3
++	"trophy5",  // 0x0e4
++	"trophy6",  // 0x0e5
++	"trophy7",  // 0x0e6
++	"trophy8",  // 0x0e7
++	"picka",    // 0x0e8
++	"pickb",    // 0x0e9
++	"dontsave", // 0x0ea
++	"slider",   // 0x0eb
++	"soundsli", // 0x0ec
++	"game",     // 0x0ed
++	"video",    // 0x0ee
++	"audio",    // 0x0ef
++	"player1",  // 0x0f0
++	"player2",  // 0x0f1
++	"language", // 0x0f2
++	"chmpcont", // 0x0f3
++	"lapcont",  // 0x0f4
++	"driver",   // 0x0f5
++	"drivebox", // 0x0f6
++	"drivetxt", // 0x0f7
++	"brislide", // 0x0f8
++	"musicvol", // 0x0f9
++	"soundvol", // 0x0fa
++	"monobox",  // 0x0fb
++	"monocont", // 0x0fc
++	"inputsel", // 0x0fd
++	"inputcon", // 0x0fe
++	"rescont",  // 0x0ff
++	"chmptext", // 0x100
++	"laptext",  // 0x101
++	"dritext",  // 0x102
++	"britext",  // 0x103
++	"mvoltext", // 0x104
++	"svoltext", // 0x105
++	"monotext", // 0x106
++	"mono",     // 0x107
++	"turnleft", // 0x108
++	"turnrght", // 0x109
++	"acceler",  // 0x10a
++	"brake",    // 0x10b
++	"fire",     // 0x10c
++	"camera",   // 0x10d
++	"map",      // 0x10e
++	"slide",    // 0x10f
++	"lookback", // 0x110
++	"contcon",  // 0x111
++	"joystick", // 0x112
++	"gamepad",  // 0x113
++	"wheel",    // 0x114
++	"keyboard", // 0x115
++	"lefttext", // 0x116
++	"rghttext", // 0x117
++	"acletext", // 0x118
++	"brketext", // 0x119
++	"firetext", // 0x11a
++	"camtext",  // 0x11b
++	"maptext",  // 0x11c
++	"pwsltext", // 0x11d
++	"lkbktext", // 0x11e
++	"dialfrme", // 0x11f
++	"dialtext", // 0x120
++	"okbut",    // 0x121
++	"yesbut",   // 0x122
++	"nobut",    // 0x123
++	"noctl1",   // 0x124
++	"prevnote", // 0x125
++	"nextnote", // 0x126
++	"cuarrow",  // 0x127
++	"cdarrow",  // 0x128
++	"delnote",  // 0x129
++	"notelst1", // 0x12a
++	"notelst2", // 0x12b
++	"notelst3", // 0x12c
++	"notelst4", // 0x12d
++	"notelst5", // 0x12e
++	"ntszlst1", // 0x12f
++	"ntszlst2", // 0x130
++	"ntszlst3", // 0x131
++	"ntszlst4", // 0x132
++	"ntszlst5", // 0x133
++	"pages",    // 0x134
++	"pagefree", // 0x135
++	"numfree",  // 0x136
++	"langcont", // 0x137
++	"english",  // 0x138
++	"spanish",  // 0x139
++	"french",   // 0x13a
++	"german",   // 0x13b
++	"italian",  // 0x13c
++	"danish",   // 0x13d
++	"swedish",  // 0x13e
++	"norway",   // 0x13f
++	"dutch",    // 0x140
++	"finnish",  // 0x141
++	"sgerr1",   // 0x142
++	"sgerr2",   // 0x143
++	"sgerr3",   // 0x144
++	"sgerr4",   // 0x145
++	"memcard1", // 0x146
++	"memcard2", // 0x147
++	"memcard3", // 0x148
++	"memcard4", // 0x149
++	"contbttn", // 0x14a
++	"cfrmyes",  // 0x14b
++	"cfrmno",   // 0x14c
++};
++
++// Resolve a menu resource index to its canonical English name from the table.
++// Returns NULL if the index is out of range. Internal to this file; callers
++// go through MenuStringByName.
++static const LegoChar* MenuNameFromIndex(undefined2 p_index)
++{
++	if (p_index >= (LegoS32) (sizeof(g_menuNameMap) / sizeof(g_menuNameMap[0]))) {
++		return NULL;
++	}
++	return g_menuNameMap[p_index];
++}
++
++// Copy the string at a canonical MENUNAME.SRF index, resolving it by canonical
++// English name first and falling back to the raw index lookup when the name is
++// unknown or resolves to an empty string. This is the single resolution path
++// used wherever screens read resource names from MENUNAME.SRF.
++void MenuStringByName(GolStringTable* p_table, undefined2 p_index, GolString* p_string)
++{
++	const LegoChar* canonicalName = MenuNameFromIndex(p_index);
++	if (canonicalName != NULL) {
++		p_table->CopyStringByName(p_string, canonicalName);
++	}
++	if (!p_string->HasChars()) {
++		p_table->CopyStringByIndex(p_string, p_index);
++	}
++}
++
++// The Russian MENUTEXT.SRF is the only string table in the game with 222
++// entries: it inserts a "Russian" language name at 0xa7 (right after the ten
++// shared language names) and appends 29 extra strings at the end, so every
++// index >= 0xa7 is shifted by one.
++const LegoU16 c_russianMenuTextStringCount = 222;
++
++// Map a canonical (English) MENUTEXT.SRF string index to the index used by
++// the given table. Menu code keeps the English indices as canonical; only the
++// Russian table needs remapping. Other tables are returned unchanged.
++undefined2 MenuTextStringIndex(const GolStringTable* p_table, undefined2 p_index)
++{
++	if (p_table && p_table->GetStringCount() == c_russianMenuTextStringCount && p_index >= 0xa7) {
++		return p_index + 1;
++	}
++	return p_index;
++}
++
++// Whether the given table is the Russian MENUTEXT.SRF.
++LegoBool32 IsRussianMenuTextTable(const GolStringTable* p_table)
++{
++	return p_table && p_table->GetStringCount() == c_russianMenuTextStringCount;
++}
++
++// GolStringTable port-only members (declared in golstringtable.h). The
++// implementations live here so that common/src keeps its upstream contents.
++
++LegoS32 GolStringTable::CopyStringByName(GolString* p_string, const LegoChar* p_name)
++{
++	LegoS32 i;
++	undefined2* p_buf;
++
++	if (!m_stringData || !p_name) {
++		return 0;
++	}
++
++	for (i = 0; i < m_stringCount; i++) {
++		p_buf = &m_stringData[m_stringOffsets[i]];
++		if (this->StringEquals(p_buf, p_name)) {
++			return p_string->CopyFromBufSelection(p_buf, 0);
++		}
++	}
++
++	return 0;
++}
++
++LegoS32 GolStringTable::StringEquals(const undefined2* p_a, const LegoChar* p_b)
++{
++	LegoS32 i = 0;
++
++	// Compare character by character.
++	// p_a[i] is undefined2 (stored as ASCII in low byte, high byte usually 0),
++	// p_b[i] is LegoChar (char, i.e. byte).
++	while (p_a[i] != 0 && p_b[i] != 0) {
++		if (static_cast<LegoChar>(p_a[i]) != p_b[i]) {
++			return FALSE;
++		}
++		i++;
++	}
++
++	// Both must have ended at the same time
++	if (p_a[i] != 0 || p_b[i] != 0) {
++		return FALSE;
++	}
++
++	return TRUE;
++}
+diff --git a/LEGORacers/src/race/racesession.cpp b/LEGORacers/src/race/racesession.cpp
+index 55f445e..c3e03e7 100644
+--- a/LEGORacers/src/race/racesession.cpp
++++ b/LEGORacers/src/race/racesession.cpp
+@@ -736,9 +736,14 @@ void RaceSession::LoadStringsAndFonts()
+ 	case 8:
+ 		strcat(commonDataPath, g_dutchName);
+ 		break;
+-	case 10:
++	// Port-only: language indices are the picker's carousel positions
++	// (9=finnish, 10=russian); the original binary had Finnish at 10.
++	case 9:
+ 		strcat(commonDataPath, g_finnishName);
+ 		break;
++	case 10:
++		strcat(commonDataPath, "russian");
++		break;
+ 	}
+ 
+ 	GolHashTable* hashTable = g_hashTable;
+diff --git a/LEGORacers/src/save/gamestate.cpp b/LEGORacers/src/save/gamestate.cpp
+index 1c19135..56aad44 100644
+--- a/LEGORacers/src/save/gamestate.cpp
++++ b/LEGORacers/src/save/gamestate.cpp
+@@ -86,7 +86,9 @@ const LegoU32 g_keyboardInputBindingEvents[3][9] = {
+ };
+ 
+ // GLOBAL: LEGORACERS 0x004becd8
+-const LegoChar* g_menuLanguageDirectories[9] = {
++// Port-only: extended with the Finnish and Russian directories (menu language
++// indices 9 and 10); the original table stopped at Dutch.
++const LegoChar* g_menuLanguageDirectories[11] = {
+ 	g_englishName,
+ 	g_spanishName,
+ 	g_frenchName,
+@@ -95,7 +97,9 @@ const LegoChar* g_menuLanguageDirectories[9] = {
+ 	g_danishName,
+ 	g_swedishName,
+ 	g_norwegiName,
+-	g_dutchName
++	g_dutchName,
++	"finnish",
++	"russian"
+ };
+ 
+ extern DisplayDriverGuid g_displayDriverGuid;
+@@ -540,13 +544,18 @@ LegoU32 GameState::GetRegistryLanguageIndex()
+ 	case 0x000a:
+ 		return 1;
+ 	case 0x000b:
+-		return 10;
++		// Port-only: 9 is Finnish's carousel position (the original binary
++		// returned 10).
++		return 9;
+ 	case 0x0010:
+ 		return 4;
+ 	case 0x0013:
+ 		return 8;
+ 	case 0x0014:
+ 		return 7;
++	case 0x0019:
++		// Port-only: Russian.
++		return 10;
+ 	case 0x001d:
+ 		return 6;
+ 	case 0x040c:
+diff --git a/common/include/golstringtable.h b/common/include/golstringtable.h
+index d44fa73..c9cc444 100644
+--- a/common/include/golstringtable.h
++++ b/common/include/golstringtable.h
+@@ -17,8 +17,12 @@ class GolStringTable {
+ 	virtual void ReleaseBuffers();                    // vtable+0x0c
+ 
+ 	LegoS32 CopyStringByIndex(GolString* p_string, LegoU16 p_index);
++	// Port-only members, implemented in LEGORacers/src/portlang.cpp:
++	LegoS32 CopyStringByName(GolString* p_string, const LegoChar* p_name);
++	LegoS32 StringEquals(const undefined2* p_a, const LegoChar* p_b);
+ 	undefined2* GetStringBuffer(LegoU16 p_index);
+ 	LegoS32 UseOwnedBuffers();
++	LegoU16 GetStringCount() const { return m_stringCount; }
+ 
+ 	// SYNTHETIC: LEGORACERS 0x004a1480
+ 	// GolStringTable::`vector deleting destructor'
+-- 
+2.56.1
+

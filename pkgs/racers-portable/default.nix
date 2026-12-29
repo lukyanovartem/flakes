@@ -24,6 +24,8 @@ stdenv.mkDerivation (finalAttrs: {
     fetchSubmodules = true;
   };
 
+  patches = [ ./russian-localization-support.patch ];
+
   nativeBuildInputs = [
     cmake
     ninja
